@@ -1,0 +1,6 @@
+#!/bin/bash
+# Launch Tor Browser. Tor runs *inside* the VPN tunnel: the container's only
+# route out is gluetun, so even the Tor entry guard sees Mullvad, not you.
+set -euo pipefail
+export HOME="${HOME:-/config}"
+exec /opt/tor-browser/Browser/start-tor-browser --detach "$@"

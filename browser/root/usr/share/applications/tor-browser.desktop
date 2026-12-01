@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tor Browser
+GenericName=Anonymous Web Browser
+Comment=Browse the Tor network through the VPN tunnel
+Exec=/usr/local/bin/tor-browser %U
+Icon=/opt/tor-browser/Browser/browser/chrome/icons/default/default128.png
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=Tor Browser
+Keywords=tor;anonymity;privacy;onion;

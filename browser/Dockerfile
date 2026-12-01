@@ -1,0 +1,43 @@
+# ─────────────────────────────────────────────────────────────────────────
+#  Anon Browser image — linuxserver/firefox (Selkies desktop) + Tor Browser.
+#
+#  Tor Browser is downloaded from dist.torproject.org and GPG-verified
+#  against the Tor Browser Developers signing key (fetched over WKD from
+#  Tor Project's own openpgpkey service) before anything is unpacked.
+# ─────────────────────────────────────────────────────────────────────────
+FROM lscr.io/linuxserver/firefox:latest
+
+ARG TOR_VERSION=16.0.3
+ARG TOR_SIGNING_KEY=EF6E286DDA85EA2A4BA7DE684E2C6E8793298290
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends gnupg curl xz-utils; \
+    rm -rf /var/lib/apt/lists/*; \
+    case "${TARGETARCH:-amd64}" in \
+        amd64) TB_ARCH="x86_64" ;; \
+        arm64) TB_ARCH="aarch64" ;; \
+        *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    TB_FILE="tor-browser-linux-${TB_ARCH}-${TOR_VERSION}.tar.xz"; \
+    TB_URL="https://dist.torproject.org/torbrowser/${TOR_VERSION}"; \
+    cd /tmp; \
+    curl -fsSLO "${TB_URL}/${TB_FILE}"; \
+    curl -fsSLO "${TB_URL}/${TB_FILE}.asc"; \
+    export GNUPGHOME="$(mktemp -d)"; \
+    curl -fsSL "https://openpgpkey.torproject.org/.well-known/openpgpkey/torproject.org/hu/kounek7zrdx745qydx6p59t9mqjpuhdf" | gpg --batch --quiet --import; \
+    gpg --batch --with-colons --fingerprint | grep -q "^fpr:::::::::${TOR_SIGNING_KEY}:"; \
+    gpg --batch --verify "${TB_FILE}.asc" "${TB_FILE}"; \
+    mkdir -p /opt; \
+    tar -xJf "${TB_FILE}" -C /opt; \
+    rm -rf "${GNUPGHOME}" /tmp/"${TB_FILE}"*; \
+    test -x /opt/tor-browser/Browser/start-tor-browser
+
+# Launcher, desktop entry and optional Tor autostart (see root/)
+COPY root/ /
+
+# Tor Browser ships 0700/root-owned: hand it to abc so the desktop user (PUID)
+# can actually start it.
+RUN chown -R abc:abc /opt/tor-browser && \
+    chmod -R u+rwX,go+rX /opt/tor-browser && \
+    chmod +x /usr/local/bin/tor-browser /custom-cont-init.d/50-tor-autostart.sh

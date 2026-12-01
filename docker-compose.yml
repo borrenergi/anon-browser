@@ -1,0 +1,65 @@
+# ─────────────────────────────────────────────────────────────────────────
+#  anon-browser — fail-closed anonymous browser in Docker
+#
+#  vpn      gluetun: Mullvad WireGuard gateway with a built-in killswitch.
+#  browser  linuxserver/firefox (Selkies desktop) + Tor Browser.
+#           Shares gluetun's network namespace, so it has NO route of its
+#           own: if the tunnel drops, the browser reaches nothing.
+#
+#  No volumes are mounted: every teardown gives a pristine session.
+# ─────────────────────────────────────────────────────────────────────────
+name: anon-browser
+
+services:
+  vpn:
+    image: qmcgaw/gluetun:latest
+    container_name: anon-vpn
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      VPN_SERVICE_PROVIDER: mullvad
+      VPN_TYPE: wireguard
+      WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY:?run scripts/register-mullvad.sh first}
+      WIREGUARD_ADDRESSES: ${WIREGUARD_ADDRESSES:?run scripts/register-mullvad.sh first}
+      SERVER_CITIES: ${SERVER_CITIES:-Malmö}
+      TZ: ${TZ:-Europe/Stockholm}
+    ports:
+      # 3001 is Selkies' HTTPS port inside the container. HTTPS is required:
+      # the web client uses WebCodecs, which only works in a secure context.
+      - "${BROWSER_PORT:-7900}:3001"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "https://am.i.mullvad.net/connected"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+
+  browser:
+    build:
+      context: ./browser
+      args:
+        TOR_VERSION: ${TOR_VERSION:-16.0.3}
+    image: anon-browser:latest
+    container_name: anon-browser
+    network_mode: "service:vpn"
+    depends_on:
+      vpn:
+        condition: service_healthy
+    environment:
+      PUID: ${PUID:-911}
+      PGID: ${PGID:-911}
+      TZ: ${TZ:-Europe/Stockholm}
+      TITLE: Anon Browser
+      # Desktop shell with panel, start menu and desktop icons.
+      SELKIES_DESKTOP: "true"
+      # Optional basic auth for the web UI — set BROWSER_PASSWORD only.
+      # SELKIES_ENABLE_BASIC_AUTH is the server's internal auth; keep it false.
+      PASSWORD: ${BROWSER_PASSWORD:-}
+      SELKIES_ENABLE_BASIC_AUTH: ${SELKIES_ENABLE_BASIC_AUTH:-false}
+      # true = Tor Browser starts as the desktop's main app instead of Firefox.
+      AUTOSTART_TOR: ${AUTOSTART_TOR:-false}
+    shm_size: "1gb"
+    restart: unless-stopped
