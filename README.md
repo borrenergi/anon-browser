@@ -53,7 +53,9 @@ WebCodecs, which only works in a secure context.
 * The desktop starts with **Firefox**. **Tor Browser** is in the start menu
   and under *All applications*.
 * Set `AUTOSTART_TOR=true` in `.env` to start Tor Browser as the main app
-  instead of Firefox.
+  instead of Firefox (this is what `~/dockers/anon-browser` on ubuntu12 runs).
+  Tor Browser then asks you to press **Connect** once per session — tick
+  *Always connect automatically* if you want it to skip the prompt.
 * Tor runs **inside** the VPN tunnel (*Tor over VPN*): your ISP only sees
   Mullvad, and the Tor entry guard only sees Mullvad's exit — not you.
   This also bypasses ISP-level Tor blocking.
