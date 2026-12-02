@@ -95,18 +95,36 @@ The image is locked down by default:
   `profiles.ini` to a fixed profile and seeds `security_slider = 1` (Safest),
   then restarts it once at boot so the security-level dialog never appears.
 
-### Known residual risks
+### One-time host setup (needs root, per host)
 
-These need host access to close:
+The two remaining gaps are properties of the **host**, not of this compose
+file, so `docker compose up` cannot close them — and they differ on every
+machine (bridge name, host addresses, swap layout). Run these once per host,
+after the first `docker compose up -d`:
 
-* **Gluetun allows the Docker bridge subnet** (its own network) so the browser
-  can reach services published on the host, e.g. other web apps on
-  `192.168.0.1:8080`, even while the VPN is down. That is a lateral path out of
-  the container. Close it with a `DOCKER-USER` rule on the host:
-  `iptables -I DOCKER-USER -i <bridge> ! -d <bridge-subnet> -j DROP` plus an
-  exception for established UI traffic.
-* **Swap is not encrypted.** tmpfs can be swapped to disk. Use an encrypted
-  swap (or none) and full-disk encryption on the host if that matters.
+```bash
+sudo ./scripts/harden-host.sh --install   # block container -> host ports, survives reboot
+sudo ./scripts/host-swap-zram.sh          # replace unencrypted disk swap with zram
+```
+
+**Why it cannot be automatic:** Docker's INPUT chain is per-host, the compose
+bridge is named after the network id, and swap is configured in `/etc/fstab`.
+`harden-host.sh` discovers the bridge itself, so the same command works on any
+Linux host (`PROJECT=<name>` if your directory is not `anon-browser`), and
+`--install` adds a systemd unit so the rules come back after a reboot.
+
+What stays open if you skip them:
+
+* The browser can reach every port the host publishes on `0.0.0.0` — other web
+  apps on `:8080`, admin panels, anything — even while the VPN is down. That is
+  a lateral path out of the container.
+* tmpfs data (/config, the Tor profile) can be written to an unencrypted swap
+  file on disk and survive teardown.
+
+On **Docker Desktop (Windows/macOS)** the containers run inside a Linux VM and
+`host.docker.internal` is always reachable; `harden-host.sh` only applies inside
+WSL2. There, either run the stack on a Linux host or accept the host as a
+trusted boundary.
 
 ## Verify it is actually anonymous
 

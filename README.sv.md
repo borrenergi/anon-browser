@@ -142,6 +142,36 @@ Lita inte på det; stäng av Recall.
   gör det inte.
 * En komprometterad värd eller Docker-daemon.
 
+## Engångsuppsättning av värden (kräver root, per maskin)
+
+Två hål går inte att stänga från compose — de är egenskaper hos **värden** och
+ser olika ut på varje maskin (bryggans namn, värdens adresser, swap-upplägg).
+Kör en gång per värd, efter första `docker compose up -d`:
+
+```bash
+sudo ./scripts/harden-host.sh --install   # blockerar container -> värdens portar, överlever reboot
+sudo ./scripts/host-swap-zram.sh          # ersätter okrypterad disk-swap med zram
+```
+
+**Varför det inte kan ske automatiskt:** Dockers INPUT-kedja är per värd,
+compose-bryggan heter efter nätverkets id, och swap styrs i `/etc/fstab`.
+`harden-host.sh` hittar bryggan själv, så samma kommando funkar på vilken
+Linux-värd som helst (`PROJECT=<namn>` om katalogen inte heter `anon-browser`),
+och `--install` lägger en systemd-unit så reglerna kommer tillbaka efter reboot.
+
+Utan dessa står följande öppet:
+
+* Webbläsaren når varje port värden publicerar på `0.0.0.0` — andra webbappar
+  på `:8080`, adminpaneler, allt — även med VPN:t nere. Det är en lateral väg
+  ut ur containern.
+* tmpfs-data (/config, Tor-profilen) kan hamna i en okrypterad swapfil på disk
+  och överleva teardown.
+
+På **Docker Desktop (Windows/macOS)** kör containrarna i en Linux-VM och
+`host.docker.internal` är alltid nåbar; `harden-host.sh` gäller bara inne i
+WSL2. Kör stacken på en Linux-värd i stället, eller acceptera värden som en
+betrodd gräns.
+
 ## Felsökning
 
 | Symtom | Åtgärd |

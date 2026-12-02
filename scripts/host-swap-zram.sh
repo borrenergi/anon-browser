@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────
+# host-swap-zram.sh — ta bort den okrypterade disk-swappen.
+#
+# tmpfs (som /config och Tor Browsers profiler ligger i) kan swappas ut till
+# disk. Har värden en okrypterad swapfil ligger sessionsdata alltså kvar på
+# disk efter teardown — exakt det som tmpfs skulle förhindra.
+#
+# zram löser det utan LUKS: ett komprimerat block-device i RAM, inget skrivs
+# till disk, och servern får mer effektiv swap än en fil på SSD.
+#
+#   sudo ./scripts/host-swap-zram.sh
+#
+# Skriptet frågar efter bekräftelse innan swapoff. Kontrollera `free -h` att
+# ledigt RAM räcker för det som ligger i swap innan du svarar JA.
+# ─────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+[ "$(id -u)" -eq 0 ] || { echo "kör som root: sudo $0" >&2; exit 1; }
+
+echo "── Nuvarande minne/swap ──────────────────────────────────────────────"
+free -h
+echo
+swapon --show || echo "(ingen swap aktiv)"
+echo
+
+SWAPFILES="$(swapon --show=NAME,TYPE --noheadings | awk '$2=="file"{print $1}')"
+if [ -z "$SWAPFILES" ]; then
+    echo "Ingen swapfil hittad — inget att göra (zram kan ändå vara värt det)."
+fi
+
+echo "Plan:"
+echo "  1. installera zram-tools, zstd, 50% av RAM, prio 100"
+echo "  2. aktivera zram-swap"
+echo "  3. stäng av och kommentera bort: ${SWAPFILES:-<ingen>}"
+echo
+read -r -p "Fortsätt? Skriv JA: " ans
+[ "$ans" = "JA" ] || { echo "avbrutet"; exit 1; }
+
+if ! command -v zramctl >/dev/null 2>&1; then
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y zram-tools
+fi
+
+printf 'ALGO=zstd\nPERCENT=50\nPRIORITY=100\n' > /etc/default/zramswap
+systemctl enable --now zramswap >/dev/null 2>&1 || systemctl restart zramswap
+sleep 2
+echo "── zram aktivt ───────────────────────────────────────────────────────"
+zramctl --output NAME,ALGORITHM,DISKSIZE,DATA,ZEROS --bytes 2>/dev/null || true
+swapon --show || true
+
+for f in $SWAPFILES; do
+    echo "stänger av $f (tar en stund om det är mycket data)..."
+    swapoff "$f"
+    if grep -qE "^\s*${f}\s" /etc/fstab 2>/dev/null; then
+        sed -i "s|^${f}[[:space:]]|#${f}  # ersatt av zram: se scripts/host-swap-zram.sh\n#|" /etc/fstab
+        echo "  kommenterade bort $f i /etc/fstab"
+    fi
+done
+
+echo
+echo "── Efter ─────────────────────────────────────────────────────────────"
+free -h
+echo
+echo "Klart. Enda swapen är nu zram i RAM — tmpfs kan inte längre hamna på disk."
+echo "Verifiera efter reboot: swapon --show  → /dev/zram0, ingen /swap.img."

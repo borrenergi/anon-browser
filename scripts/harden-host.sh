@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────
+# harden-host.sh — stänger hålet som compose ALDRIG kan stänga själv.
+#
+# Standardbeteendet i Docker är att en container kan nå varje port som värden
+# publicerar på 0.0.0.0 (t.ex. en annan webbapp på :8080), eftersom de
+# anslutningarna landar i hostens INPUT-kedja — inte i DOCKER-USER/FORWARD.
+# Det gäller oavsett om VPN-tunneln är uppe: det är en lateral väg ut ur
+# containern. Detta skript släpper bara igenom trafik som SKA ut (internet via
+# gluetuns tunnel) och droppar container → hostens egna adresser.
+#
+#   sudo ./scripts/harden-host.sh            # applicera nu
+#   sudo ./scripts/harden-host.sh --status   # visa reglerna
+#   sudo ./scripts/harden-host.sh --remove   # ta bort reglerna
+#   sudo ./scripts/harden-host.sh --install  # applicera + systemd-unit (överlever reboot)
+#   ./scripts/harden-host.sh --dry-run       # visa vad som skulle göras (ingen root)
+#
+#   PROJECT=<compose-projekt> ...            # om du inte kör i anon-browser
+# ─────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+PROJECT="${PROJECT:-anon-browser}"
+UNIT_NAME="anon-browser-hardening"
+SELF="$(readlink -f "$0")"
+DRY=0
+MODE="apply"
+
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) DRY=1 ;;
+        --status)  MODE="status" ;;
+        --remove)  MODE="remove" ;;
+        --install) MODE="install" ;;
+        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        *) echo "okänt argument: $arg" >&2; exit 2 ;;
+    esac
+done
+
+say()  { printf '%s\n' "$*"; }
+run()  { if [ "$DRY" -eq 1 ]; then say "  [dry-run] $*"; else "$@"; fi; }
+
+need_root() {
+    if [ "$(id -u)" -ne 0 ] && [ "$DRY" -eq 0 ]; then
+        echo "kräver root: sudo $0 $*" >&2
+        exit 1
+    fi
+}
+
+# ── hitta compose-nätverkets brygga ────────────────────────────────────
+find_bridge() {
+    local net id
+    net="$(docker network ls \
+        --filter "label=com.docker.compose.project=${PROJECT}" \
+        --format '{{.Name}}' 2>/dev/null | grep -E '_default$' | head -n1 || true)"
+    if [ -z "$net" ]; then
+        say "hittar inget compose-nätverk för projektet '${PROJECT}'." >&2
+        say "Kör 'docker compose up -d' först, eller sätt PROJECT=<namn>." >&2
+        return 1
+    fi
+    id="$(docker network inspect "$net" --format '{{.Id}}')"
+    echo "br-${id:0:12}"
+}
+
+host_ips() {
+    ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | sort -u
+}
+
+BR="$(find_bridge || true)"
+if [ -z "${BR:-}" ]; then
+    exit 1
+fi
+
+case "$MODE" in
+    status)
+        need_root "$*"
+        say "brygga: $BR"
+        if iptables -S INPUT 2>/dev/null | grep -q -- "-i $BR "; then
+            iptables -S INPUT | grep -- "-i $BR "
+            say "→ container-trafik till värden är blockerad."
+        else
+            say "→ INGA regler för $BR i INPUT: containern når hostens publicerade portar."
+            exit 1
+        fi
+        ;;
+
+    apply|install)
+        need_root "$*"
+        say "brygga: $BR"
+        if ! ip link show "$BR" >/dev/null 2>&1; then
+            say "varning: $BR finns inte (Docker kanske inte har startat containrarna än)." >&2
+        fi
+        for ip in $(host_ips); do
+            if iptables -C INPUT -i "$BR" -d "$ip/32" -j DROP 2>/dev/null; then
+                say "  finns redan: DROP -i $BR -d $ip"
+            else
+                run iptables -I INPUT 1 -i "$BR" -d "$ip/32" -j DROP
+                say "  lade till: DROP -i $BR -d $ip"
+            fi
+        done
+        say "klart. Verifiera inifrån en container:"
+        say "  docker exec <container> curl -s -m 5 -o /dev/null -w '%{http_code}\\n' http://<host-ip>:8080/"
+        say "  → ska ge 000/timeout, inte 302/200."
+
+        if [ "$MODE" = "install" ]; then
+            run install -m 755 "$SELF" "/usr/local/sbin/${UNIT_NAME}.sh"
+            if [ "$DRY" -eq 0 ]; then
+                cat > "/etc/systemd/system/${UNIT_NAME}.service" <<UNIT
+[Unit]
+Description=${PROJECT}: block container -> host traffic (INPUT DROP per bridge)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/${UNIT_NAME}.sh --apply
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+                systemctl daemon-reload
+                systemctl enable --now "${UNIT_NAME}.service"
+                say "systemd-unit installerad: ${UNIT_NAME}.service"
+                systemctl --no-pager --lines=0 status "${UNIT_NAME}.service" || true
+            else
+                say "  [dry-run] skulle installera /etc/systemd/system/${UNIT_NAME}.service"
+            fi
+        fi
+        ;;
+
+    remove)
+        need_root "$*"
+        say "brygga: $BR"
+        if [ -f "/etc/systemd/system/${UNIT_NAME}.service" ] && [ "$DRY" -eq 0 ]; then
+            systemctl disable --now "${UNIT_NAME}.service" 2>/dev/null || true
+            rm -f "/etc/systemd/system/${UNIT_NAME}.service"
+            systemctl daemon-reload
+            say "systemd-unit borttagen"
+        fi
+        for ip in $(host_ips); do
+            if iptables -C INPUT -i "$BR" -d "$ip/32" -j DROP 2>/dev/null; then
+                run iptables -D INPUT -i "$BR" -d "$ip/32" -j DROP
+                say "  tog bort: DROP -i $BR -d $ip"
+            fi
+        done
+        say "klart (containern når åter hostens publicerade portar)."
+        ;;
+esac
