@@ -74,7 +74,8 @@ case "$MODE" in
         say "brygga: $BR  subnät: ${SUBNET:-?}"
         if iptables -S INPUT 2>/dev/null | grep -q -- "-i $BR "; then
             iptables -S INPUT | grep -- "-i $BR "
-            iptables -t nat -S PREROUTING 2>/dev/null | grep -- "-i $BR " || true
+            iptables -t mangle -S PREROUTING 2>/dev/null | grep -- "-i $BR " || true
+            iptables -t nat -S DOCKER 2>/dev/null | grep -- "-i $BR " || true
             say "→ container-trafik till värden är blockerad."
         else
             say "→ INGA regler för $BR i INPUT: containern når hostens publicerade portar."
@@ -89,14 +90,20 @@ case "$MODE" in
             say "varning: $BR finns inte (Docker kanske inte har startat containrarna än)." >&2
         fi
         # Dockers DNAT för publicerade portar ligger i nat/PREROUTING och slår
-        # till FÖRE filter/INPUT. Utan den här regeln DNAT:as t.ex.
-        # 192.168.0.1:8080 vidare till en annan container och når aldrig INPUT.
+        # till FÖRE filter/INPUT: 192.168.0.1:8080 skrivs om till en annan
+        # containers IP och når då aldrig INPUT-regeln. mangle/PREROUTING körs
+        # före nat och matchar original-adressen. (DROP i nat-tabellen nekas av
+        # iptables-nft: "not intended for filtering".) Fallback för äldre
+        # iptables: hoppa över DNAT genom att RETURN:a i Dockers nat-kedja.
         if [ -n "${SUBNET:-}" ]; then
-            if iptables -t nat -C PREROUTING -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
-                say "  finns redan: nat DROP -i $BR -d $SUBNET"
+            if iptables -t mangle -C PREROUTING -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
+                say "  finns redan: mangle DROP -i $BR -d $SUBNET"
+            elif [ "$DRY" -eq 1 ] || iptables -t mangle -I PREROUTING 1 -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
+                say "  lade till: mangle DROP -i $BR -d $SUBNET (före Dockers DNAT)"
+            elif [ "$DRY" -eq 1 ] || iptables -t nat -I DOCKER 1 -i "$BR" -j RETURN 2>/dev/null; then
+                say "  lade till: nat RETURN -i $BR i DOCKER-kedjan (fallback)"
             else
-                run iptables -t nat -I PREROUTING 1 -i "$BR" -d "$SUBNET" -j DROP
-                say "  lade till: nat DROP -i $BR -d $SUBNET (stoppar DNAT till publicerade portar)"
+                say "  VARNING: kunde inte stoppa DNAT — 192.168.0.1:8080 kan vara nåbar" >&2
             fi
         fi
         for ip in $(host_ips); do
@@ -150,9 +157,13 @@ UNIT
             systemctl daemon-reload
             say "systemd-unit borttagen"
         fi
-        if [ -n "${SUBNET:-}" ] && iptables -t nat -C PREROUTING -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
-            run iptables -t nat -D PREROUTING -i "$BR" -d "$SUBNET" -j DROP
-            say "  tog bort: nat DROP -i $BR -d $SUBNET"
+        if [ -n "${SUBNET:-}" ] && iptables -t mangle -C PREROUTING -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
+            run iptables -t mangle -D PREROUTING -i "$BR" -d "$SUBNET" -j DROP
+            say "  tog bort: mangle DROP -i $BR -d $SUBNET"
+        fi
+        if iptables -t nat -C DOCKER -i "$BR" -j RETURN 2>/dev/null; then
+            run iptables -t nat -D DOCKER -i "$BR" -j RETURN
+            say "  tog bort: nat RETURN -i $BR"
         fi
         for ip in $(host_ips); do
             if iptables -C INPUT -i "$BR" -d "$ip/32" -j DROP 2>/dev/null; then

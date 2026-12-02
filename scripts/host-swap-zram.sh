@@ -40,17 +40,51 @@ case "${ans,,}" in
     *) echo "avbrutet"; exit 1 ;;
 esac
 
-if ! command -v zramctl >/dev/null 2>&1; then
+# zramctl finns redan i util-linux, så det går inte att testa på den —
+# avgörande är om själva tjänsten finns.
+if systemctl list-unit-files 2>/dev/null | grep -q '^zramswap\.service'; then
+    printf 'ALGO=zstd\nPERCENT=50\nPRIORITY=100\n' > /etc/default/zramswap
+    systemctl enable --now zramswap
+elif systemctl list-unit-files 2>/dev/null | grep -q '^systemd-zram-setup@'; then
+    cat > /etc/systemd/zram-generator.conf <<'CONF'
+[zram0]
+zram-size = ram / 2
+compression-algorithm = zstd
+swap-priority = 100
+CONF
+    systemctl daemon-reload
+    systemctl start systemd-zram-setup@zram0.service || true
+else
+    echo "zramswap saknas — installerar zram-tools..."
     apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y zram-tools
+    DEBIAN_FRONTEND=noninteractive apt-get install -y zram-tools || \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y systemd-zram-generator
+    if systemctl list-unit-files 2>/dev/null | grep -q '^zramswap\.service'; then
+        printf 'ALGO=zstd\nPERCENT=50\nPRIORITY=100\n' > /etc/default/zramswap
+        systemctl enable --now zramswap
+    else
+        cat > /etc/systemd/zram-generator.conf <<'CONF'
+[zram0]
+zram-size = ram / 2
+compression-algorithm = zstd
+swap-priority = 100
+CONF
+        systemctl daemon-reload
+        systemctl start systemd-zram-setup@zram0.service || true
+    fi
 fi
-
-printf 'ALGO=zstd\nPERCENT=50\nPRIORITY=100\n' > /etc/default/zramswap
-systemctl enable --now zramswap >/dev/null 2>&1 || systemctl restart zramswap
-sleep 2
+sleep 3
 echo "── zram aktivt ───────────────────────────────────────────────────────"
 zramctl --output NAME,ALGORITHM,DISKSIZE,DATA,ZEROS --bytes 2>/dev/null || true
 swapon --show || true
+
+if ! swapon --show=NAME --noheadings 2>/dev/null | grep -q zram; then
+    echo
+    echo "FEL: ingen zram-swap är aktiv — rör inte /swap.img (du skulle stå utan swap)." >&2
+    echo "Kontrollera: systemctl status zramswap  /  zramctl" >&2
+    exit 1
+fi
+echo "zram är aktiv — stänger av disk-swappen."
 
 for f in $SWAPFILES; do
     echo "stänger av $f (tar en stund om det är mycket data)..."
