@@ -132,6 +132,46 @@ BitLocker closes most of it. If a session must not touch a Windows client at
 all, watch it from a machine you control end to end (e.g. a Linux desktop) or
 from the host's own console instead of RDP.
 
+### Check and disable it on a Windows client
+
+```powershell
+# Is Recall even present? "DisabledWithPayloadRemoved" means it is gone.
+Get-WindowsOptionalFeature -Online -FeatureName Recall
+
+# Is snapshot saving blocked by policy? (no output = no policy set)
+reg query "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"
+```
+
+If Recall is present and saving snapshots, disable it for good
+(elevated PowerShell):
+
+```powershell
+$p = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI'
+New-Item -Path $p -Force | Out-Null
+New-ItemProperty -Path $p -Name AllowRecallEnablement -PropertyType DWord -Value 0 -Force | Out-Null
+New-ItemProperty -Path $p -Name DisableAIDataAnalysis -PropertyType DWord -Value 1 -Force | Out-Null
+gpupdate /force
+Get-ItemProperty -Path $p | Select AllowRecallEnablement, DisableAIDataAnalysis  # expect 0 / 1
+```
+
+The smaller leaks, same machine:
+
+```powershell
+# Remote desktop screen cache
+Remove-Item "$env:LOCALAPPDATA\Microsoft\Terminal Server Client\Cache\*" -Force -ErrorAction SilentlyContinue
+
+# Disk encryption — protects pagefile/hiberfil at rest
+manage-bde -status C:
+```
+
+In the GUI: **Settings → System → Clipboard → sync across devices = off**, and
+**Settings → Privacy & security → Recall & snapshots → Save snapshots = off**.
+
+Microsoft filters supported remote-desktop clients (`mstsc.exe`, VMConnect,
+Azure Virtual Desktop, RAIL windows) out of Recall snapshots, so watching the
+desktop over RDP is safer than watching it in a local browser window — but
+don't rely on that: turn Recall off.
+
 ## What this does and does not protect against
 
 **Protects against**

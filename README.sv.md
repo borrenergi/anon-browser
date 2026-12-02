@@ -85,6 +85,46 @@ docker compose up -d         # fräsch, tom session
 Det finns medvetet ingen volym. Vill du ha en persistent profil kan du montera
 en volym på `/config` — men det byter bort anonymitet-som-standard.
 
+## Klienten du tittar från (Windows)
+
+Containern lämnar inga spår på värden — men skrivbordet **streamas** till
+webbläsaren du tittar i, så bilden finns även på klienten. Det ligger utanför
+projektets kontroll. Kör klienten Windows, tänk på:
+
+- **Windows Recall** (Copilot+-PC) tar en skärmbild var ~5:e sekund och sparar
+  den lokalt med OCR. Opt-in, men är den på spelas sessionen in på din disk.
+- **RDP-cachen** (`%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache`)
+  behåller fragment av fjärrskärmen mellan sessioner.
+- **Urklippssynk** kan skicka det du kopierar till ditt Microsoft-konto.
+- **Pagefile/hiberfil** kan innehålla skärmminne — BitLocker skyddar i vila.
+
+Kolla och stäng av:
+
+```powershell
+# Finns Recall? "DisabledWithPayloadRemoved" = borta, inget att göra.
+Get-WindowsOptionalFeature -Online -FeatureName Recall
+reg query "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"
+
+# Om den finns och sparar (administratör):
+$p = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI'
+New-Item -Path $p -Force | Out-Null
+New-ItemProperty -Path $p -Name AllowRecallEnablement -PropertyType DWord -Value 0 -Force | Out-Null
+New-ItemProperty -Path $p -Name DisableAIDataAnalysis -PropertyType DWord -Value 1 -Force | Out-Null
+gpupdate /force
+
+# RDP-cachen + diskkryptering
+Remove-Item "$env:LOCALAPPDATA\Microsoft\Terminal Server Client\Cache\*" -Force -ErrorAction SilentlyContinue
+manage-bde -status C:
+```
+
+I GUI: **Inställningar → System → Urklipp → synkronisera mellan enheter = av**
+och **Inställningar → Sekretess och säkerhet → Recall och ögonblicksbilder →
+Spara ögonblicksbilder = av**.
+
+Microsoft filtrerar bort RDP-klienter (`mstsc.exe`, VMConnect, AVD, RAIL) från
+Recall — att titta över RDP är alltså säkrare än i ett lokalt webbläsarfönster.
+Lita inte på det; stäng av Recall.
+
 ## Vad skyddet gör och inte gör
 
 **Skyddar mot**
