@@ -109,10 +109,21 @@ case "$MODE" in
             fi
         fi
         for ip in $(host_ips); do
+            # Undantag: svar på anslutningar som VÄRDEN själv initierat
+            # (curl från ubuntu12 till dess egen LAN-IP -> DNAT -> container)
+            # kommer tillbaka på bryggan som --ctdir REPLY. Utan undantaget
+            # dör svaret i DROP:en och lokal testning visar 000 trots att
+            # UI:t fungerar utifrån. Containern kan inte utnyttja det: dess
+            # egen SYN är NEW och stoppas av DROP-raden nedan.
+            if iptables -C INPUT -i "$BR" -d "$ip/32" -m conntrack --ctdir REPLY -j ACCEPT 2>/dev/null; then
+                :
+            else
+                run iptables -I INPUT 1 -i "$BR" -d "$ip/32" -m conntrack --ctdir REPLY -j ACCEPT
+            fi
             if iptables -C INPUT -i "$BR" -d "$ip/32" -j DROP 2>/dev/null; then
                 say "  finns redan: DROP -i $BR -d $ip"
             else
-                run iptables -I INPUT 1 -i "$BR" -d "$ip/32" -j DROP
+                run iptables -I INPUT 2 -i "$BR" -d "$ip/32" -j DROP
                 say "  lade till: DROP -i $BR -d $ip"
             fi
         done
@@ -168,6 +179,9 @@ UNIT
             say "  tog bort: nat RETURN -i $BR"
         fi
         for ip in $(host_ips); do
+            if iptables -C INPUT -i "$BR" -d "$ip/32" -m conntrack --ctdir REPLY -j ACCEPT 2>/dev/null; then
+                run iptables -D INPUT -i "$BR" -d "$ip/32" -m conntrack --ctdir REPLY -j ACCEPT
+            fi
             if iptables -C INPUT -i "$BR" -d "$ip/32" -j DROP 2>/dev/null; then
                 run iptables -D INPUT -i "$BR" -d "$ip/32" -j DROP
                 say "  tog bort: DROP -i $BR -d $ip"
