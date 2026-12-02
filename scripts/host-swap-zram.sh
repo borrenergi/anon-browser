@@ -34,8 +34,11 @@ echo "  1. installera zram-tools, zstd, 50% av RAM, prio 100"
 echo "  2. aktivera zram-swap"
 echo "  3. stäng av och kommentera bort: ${SWAPFILES:-<ingen>}"
 echo
-read -r -p "Fortsätt? Skriv JA: " ans
-[ "$ans" = "JA" ] || { echo "avbrutet"; exit 1; }
+read -r -p "Fortsätt? [j/N]: " ans
+case "${ans,,}" in
+    j|ja|y|yes) ;;
+    *) echo "avbrutet"; exit 1 ;;
+esac
 
 if ! command -v zramctl >/dev/null 2>&1; then
     apt-get update -qq

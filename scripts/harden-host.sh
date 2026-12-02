@@ -27,6 +27,7 @@ MODE="apply"
 
 for arg in "$@"; do
     case "$arg" in
+        --apply)   MODE="apply" ;;      # what the systemd unit calls
         --dry-run) DRY=1 ;;
         --status)  MODE="status" ;;
         --remove)  MODE="remove" ;;
@@ -47,35 +48,33 @@ need_root() {
 }
 
 # ── hitta compose-nätverkets brygga ────────────────────────────────────
-find_bridge() {
-    local net id
-    net="$(docker network ls \
+find_net() {
+    docker network ls \
         --filter "label=com.docker.compose.project=${PROJECT}" \
-        --format '{{.Name}}' 2>/dev/null | grep -E '_default$' | head -n1 || true)"
-    if [ -z "$net" ]; then
-        say "hittar inget compose-nätverk för projektet '${PROJECT}'." >&2
-        say "Kör 'docker compose up -d' först, eller sätt PROJECT=<namn>." >&2
-        return 1
-    fi
-    id="$(docker network inspect "$net" --format '{{.Id}}')"
-    echo "br-${id:0:12}"
+        --format '{{.Name}}' 2>/dev/null | grep -E '_default$' | head -n1 || true
 }
 
 host_ips() {
     ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | sort -u
 }
 
-BR="$(find_bridge || true)"
-if [ -z "${BR:-}" ]; then
+NET_NAME="$(find_net)"
+if [ -z "$NET_NAME" ]; then
+    say "hittar inget compose-nätverk för projektet '${PROJECT}'." >&2
+    say "Kör 'docker compose up -d' först, eller sätt PROJECT=<namn>." >&2
     exit 1
 fi
+NET_ID="$(docker network inspect "$NET_NAME" --format '{{.Id}}')"
+BR="br-${NET_ID:0:12}"
+SUBNET="$(docker network inspect "$NET_NAME" --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null | cut -d, -f1 || true)"
 
 case "$MODE" in
     status)
         need_root "$*"
-        say "brygga: $BR"
+        say "brygga: $BR  subnät: ${SUBNET:-?}"
         if iptables -S INPUT 2>/dev/null | grep -q -- "-i $BR "; then
             iptables -S INPUT | grep -- "-i $BR "
+            iptables -t nat -S PREROUTING 2>/dev/null | grep -- "-i $BR " || true
             say "→ container-trafik till värden är blockerad."
         else
             say "→ INGA regler för $BR i INPUT: containern når hostens publicerade portar."
@@ -88,6 +87,17 @@ case "$MODE" in
         say "brygga: $BR"
         if ! ip link show "$BR" >/dev/null 2>&1; then
             say "varning: $BR finns inte (Docker kanske inte har startat containrarna än)." >&2
+        fi
+        # Dockers DNAT för publicerade portar ligger i nat/PREROUTING och slår
+        # till FÖRE filter/INPUT. Utan den här regeln DNAT:as t.ex.
+        # 192.168.0.1:8080 vidare till en annan container och når aldrig INPUT.
+        if [ -n "${SUBNET:-}" ]; then
+            if iptables -t nat -C PREROUTING -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
+                say "  finns redan: nat DROP -i $BR -d $SUBNET"
+            else
+                run iptables -t nat -I PREROUTING 1 -i "$BR" -d "$SUBNET" -j DROP
+                say "  lade till: nat DROP -i $BR -d $SUBNET (stoppar DNAT till publicerade portar)"
+            fi
         fi
         for ip in $(host_ips); do
             if iptables -C INPUT -i "$BR" -d "$ip/32" -j DROP 2>/dev/null; then
@@ -139,6 +149,10 @@ UNIT
             rm -f "/etc/systemd/system/${UNIT_NAME}.service"
             systemctl daemon-reload
             say "systemd-unit borttagen"
+        fi
+        if [ -n "${SUBNET:-}" ] && iptables -t nat -C PREROUTING -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
+            run iptables -t nat -D PREROUTING -i "$BR" -d "$SUBNET" -j DROP
+            say "  tog bort: nat DROP -i $BR -d $SUBNET"
         fi
         for ip in $(host_ips); do
             if iptables -C INPUT -i "$BR" -d "$ip/32" -j DROP 2>/dev/null; then
