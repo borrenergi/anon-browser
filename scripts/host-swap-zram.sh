@@ -57,8 +57,12 @@ CONF
 else
     echo "zramswap saknas — installerar zram-tools..."
     apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y zram-tools || \
-        DEBIAN_FRONTEND=noninteractive apt-get install -y systemd-zram-generator
+    # --force-confold: vi har redan skrivit /etc/default/zramswap ovan, så
+    # dpkg ska behålla vår fil i stället för att stanna på en conffile-prompt.
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        -o Dpkg::Options::="--force-confold" zram-tools || \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        -o Dpkg::Options::="--force-confold" systemd-zram-generator
     if systemctl list-unit-files 2>/dev/null | grep -q '^zramswap\.service'; then
         printf 'ALGO=zstd\nPERCENT=50\nPRIORITY=100\n' > /etc/default/zramswap
         systemctl enable --now zramswap
