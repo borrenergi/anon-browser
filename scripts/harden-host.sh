@@ -98,9 +98,11 @@ case "$MODE" in
         if [ -n "${SUBNET:-}" ]; then
             if iptables -t mangle -C PREROUTING -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
                 say "  finns redan: mangle DROP -i $BR -d $SUBNET"
-            elif [ "$DRY" -eq 1 ] || iptables -t mangle -I PREROUTING 1 -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
+            elif [ "$DRY" -eq 1 ]; then
+                say "  [dry-run] mangle DROP -i $BR -d $SUBNET (före Dockers DNAT)"
+            elif iptables -t mangle -I PREROUTING 1 -i "$BR" -d "$SUBNET" -j DROP 2>/dev/null; then
                 say "  lade till: mangle DROP -i $BR -d $SUBNET (före Dockers DNAT)"
-            elif [ "$DRY" -eq 1 ] || iptables -t nat -I DOCKER 1 -i "$BR" -j RETURN 2>/dev/null; then
+            elif iptables -t nat -I DOCKER 1 -i "$BR" -j RETURN 2>/dev/null; then
                 say "  lade till: nat RETURN -i $BR i DOCKER-kedjan (fallback)"
             else
                 say "  VARNING: kunde inte stoppa DNAT — 192.168.0.1:8080 kan vara nåbar" >&2
