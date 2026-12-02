@@ -33,6 +33,11 @@ RUN set -eux; \
     rm -rf "${GNUPGHOME}" /tmp/"${TB_FILE}"*; \
     test -x /opt/tor-browser/Browser/start-tor-browser
 
+# The desktop user must not have passwordless root inside the container.
+# (The docker group is inert here - no socket is mounted - but drop it too.)
+RUN gpasswd -d abc sudo 2>/dev/null || true; \
+    gpasswd -d abc docker 2>/dev/null || true
+
 # Launcher, desktop entry and optional Tor autostart (see root/)
 COPY root/ /
 

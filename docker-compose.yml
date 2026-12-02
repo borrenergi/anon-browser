@@ -59,18 +59,34 @@ services:
       TITLE: Anon Browser
       # Desktop shell with panel, start menu and desktop icons.
       SELKIES_DESKTOP: "true"
-      # Optional basic auth for the web UI — set BROWSER_PASSWORD only.
+      # Basic auth for the web UI — set BROWSER_PASSWORD only.
       # SELKIES_ENABLE_BASIC_AUTH is the server's internal auth; keep it false.
-      PASSWORD: ${BROWSER_PASSWORD:-}
+      PASSWORD: ${BROWSER_PASSWORD:?set BROWSER_PASSWORD in .env (see .env.example)}
       SELKIES_ENABLE_BASIC_AUTH: ${SELKIES_ENABLE_BASIC_AUTH:-false}
+      # The Selkies backend listens on localhost:8082 inside the container and
+      # is reachable from the browser itself. Lock the control plane down.
+      HARDEN_DESKTOP: ${HARDEN_DESKTOP:-true}
+      SELKIES_COMMAND_ENABLED: "false"
+      SELKIES_FILE_TRANSFERS: ""
+      SELKIES_ENABLE_CLIPBOARD: "false"
+      SELKIES_WEBCAM_ENABLED: "false"
+      SELKIES_MICROPHONE_ENABLED: "false"
+      SELKIES_PRINTING_ENABLED: "false"
+      SELKIES_ALLOWED_ORIGINS: ${SELKIES_ALLOWED_ORIGINS:-*}
       # true = Tor Browser starts as the desktop's main app instead of Firefox.
       AUTOSTART_TOR: ${AUTOSTART_TOR:-false}
     shm_size: "1gb"
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 4096
+    mem_limit: 4g
     # /config is the desktop user's home. Keep it in RAM so a recreated
     # container can never inherit an old session (the base image declares
     # VOLUME /config, and Docker preserves anonymous volumes on recreate).
+    # Downloads land next to the app binaries, so that directory is tmpfs too.
     tmpfs:
       - /config:size=1536m
+      - /opt/tor-browser/Browser/Downloads:size=512m
     restart: unless-stopped
 
   # Second desktop on the same VPN: Tor Browser only, sharing the tunnel.
@@ -90,18 +106,27 @@ services:
       TZ: ${TZ:-Europe/Stockholm}
       TITLE: Anon Tor Browser
       SELKIES_DESKTOP: "true"
-      PASSWORD: ${BROWSER_PASSWORD:-}
+      PASSWORD: ${BROWSER_PASSWORD:?set BROWSER_PASSWORD in .env (see .env.example)}
       SELKIES_ENABLE_BASIC_AUTH: "false"
       AUTOSTART_TOR: "true"
       CUSTOM_PORT: "3010"
       CUSTOM_HTTPS_PORT: "3002"
       CUSTOM_WS_PORT: "8092"
-      # Turn off the web UI's remote command execution and file transfer.
       # Nothing should be able to push files into (or pull them out of) an
       # anonymous session through the browser tab.
+      HARDEN_DESKTOP: ${HARDEN_DESKTOP:-true}
       SELKIES_COMMAND_ENABLED: "false"
       SELKIES_FILE_TRANSFERS: ""
+      SELKIES_ENABLE_CLIPBOARD: "false"
+      SELKIES_WEBCAM_ENABLED: "false"
+      SELKIES_MICROPHONE_ENABLED: "false"
+      SELKIES_PRINTING_ENABLED: "false"
+      SELKIES_ALLOWED_ORIGINS: ${SELKIES_ALLOWED_ORIGINS:-*}
     shm_size: "1gb"
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 4096
+    mem_limit: 4g
     tmpfs:
       - /config:size=1536m
       # Tor Browser's profile/cache live outside $HOME; keep them in RAM too

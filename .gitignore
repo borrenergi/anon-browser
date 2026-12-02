@@ -1,2 +1,6 @@
 .env
 *.log
+.env.*
+!.env.example
+*.pem
+*.key

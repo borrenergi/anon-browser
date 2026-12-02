@@ -4,17 +4,42 @@
 set -euo pipefail
 export HOME="${HOME:-/config}"
 
-# Start at the Safest security level. Tor Browser's own mapping is
-#   1 = Safest, 2 = Safer, 4 = Standard  (toolkit/components/securitylevel).
-# A user.js entry wins over the profile's prefs.js, which is what we need:
-# the profile is created with 4 on first run.
-PROFILE="/opt/tor-browser/Browser/TorBrowser/Data/Browser/profile.default"
+# Force the Safest security level. Tor Browser's own mapping is
+#   1 = Safest, 2 = Safer, 4 = Standard  (toolkit/components/securitylevel)
+# and a fresh profile is created with 4. Two things matter:
+#   * pin profiles.ini to a fixed profile, otherwise Tor Browser invents a
+#     random <name>.default on every start and our user.js is never read;
+#   * write user.js into that profile before the browser launches.
+BASE="/opt/tor-browser/Browser/TorBrowser/Data/Browser"
+mkdir -p "$BASE"
+if [ ! -f "$BASE/profiles.ini" ]; then
+    cat > "$BASE/profiles.ini" <<'INI'
+[Profile0]
+Name=default
+IsRelative=1
+Path=profile.default
+Default=1
+
+[General]
+StartWithLastProfile=1
+Version=2
+INI
+fi
+PROFILE_PATH="$(sed -n 's/^Path=//p' "$BASE/profiles.ini" | head -n 1)"
+PROFILE="$BASE/${PROFILE_PATH:-profile.default}"
 mkdir -p "$PROFILE"
+PREF_LINE='user_pref("browser.security_level.security_slider", 1);'
 if ! grep -q 'browser\.security_level\.security_slider' "$PROFILE/user.js" 2>/dev/null; then
-    printf 'user_pref("browser.security_level.security_slider", 1);\n' >> "$PROFILE/user.js"
+    printf '%s\n' "$PREF_LINE" >> "$PROFILE/user.js"
+fi
+# Seed prefs.js too: a profile created with the stock value (4 = Standard) and
+# then changed by user.js triggers a "security level requires a restart"
+# dialog. Starting with 1 in prefs.js means there is nothing to change.
+if [ ! -f "$PROFILE/prefs.js" ]; then
+    printf '%s\n' "$PREF_LINE" > "$PROFILE/prefs.js"
 fi
 if id abc >/dev/null 2>&1; then
-    chown -R abc:abc "$PROFILE" 2>/dev/null || true
+    chown -R abc:abc "$BASE" 2>/dev/null || true
 fi
 
 exec /opt/tor-browser/Browser/start-tor-browser --detach "$@"

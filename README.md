@@ -35,7 +35,9 @@ streamed to your normal browser — no client software, no local traces.
 git clone https://github.com/borrenergi/anon-browser.git
 cd anon-browser
 cp .env.example .env
-$EDITOR .env            # paste MULLVAD_ACCOUNT=... (16 digits)
+$EDITOR .env            # paste MULLVAD_ACCOUNT=... and set BROWSER_PASSWORD
+                        # (the UI refuses to start without a password)
+                        # and BIND_ADDR (the interface to publish on)
 
 # One-time: generate a WireGuard key and register it with Mullvad
 docker run --rm -v "$PWD:/work" alpine:latest \
@@ -75,6 +77,36 @@ for ordinary anonymous browsing and 7901 for `.onion` sites.
 * Change exit country with `SERVER_CITIES` in `.env`
   (`Malmö`, `Stockholm`, `Amsterdam`, `Zurich`, `"New York NY"`, …) and
   `docker compose up -d`.
+
+
+## Hardening
+
+The image is locked down by default:
+
+* `HARDEN_DESKTOP=true` — no terminal, no sudo, no file transfers in the desktop.
+* `SELKIES_COMMAND_ENABLED=false`, `SELKIES_FILE_TRANSFERS=''` — the control
+  API cannot start processes or move files.
+* Clipboard, webcam, microphone and printing are disabled.
+* `SELKIES_ALLOWED_ORIGINS` should be set to the exact UI origins; a foreign
+  Origin is rejected with 403 by the Selkies backend.
+* The desktop user is **not** in `sudo` or `docker`.
+* `no-new-privileges`, `pids_limit` and `mem_limit` are set on both desktops.
+* Tor Browser's profile and downloads live in tmpfs; the launcher pins
+  `profiles.ini` to a fixed profile and seeds `security_slider = 1` (Safest),
+  then restarts it once at boot so the security-level dialog never appears.
+
+### Known residual risks
+
+These need host access to close:
+
+* **Gluetun allows the Docker bridge subnet** (its own network) so the browser
+  can reach services published on the host, e.g. other web apps on
+  `192.168.0.1:8080`, even while the VPN is down. That is a lateral path out of
+  the container. Close it with a `DOCKER-USER` rule on the host:
+  `iptables -I DOCKER-USER -i <bridge> ! -d <bridge-subnet> -j DROP` plus an
+  exception for established UI traffic.
+* **Swap is not encrypted.** tmpfs can be swapped to disk. Use an encrypted
+  swap (or none) and full-disk encryption on the host if that matters.
 
 ## Verify it is actually anonymous
 

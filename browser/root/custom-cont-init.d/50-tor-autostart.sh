@@ -7,12 +7,23 @@
 set -e
 
 if [ "${AUTOSTART_TOR,,}" = "true" ]; then
+    BODY='#!/bin/bash
+# Tor Browser has to apply the NoScript settings for the Safest level on the
+# first launch of a fresh profile, and asks for a restart when it does. Do
+# that launch and restart here, so the browser the user sees is already at
+# Safest with no dialog.
+/usr/local/bin/tor-browser
+sleep 20
+pkill -u abc firefox.real 2>/dev/null || true
+sleep 4
+/usr/local/bin/tor-browser
+'
     for f in /defaults/autostart_wayland \
              /defaults/autostart \
              /config/.config/labwc/autostart \
              /config/.config/openbox/autostart; do
         mkdir -p "$(dirname "$f")"
-        printf '#!/bin/bash\n/usr/local/bin/tor-browser\n' > "$f"
+        printf '%s' "$BODY" > "$f"
         chmod +x "$f"
     done
     if id abc >/dev/null 2>&1; then
