@@ -41,3 +41,13 @@ COPY root/ /
 RUN chown -R abc:abc /opt/tor-browser && \
     chmod -R u+rwX,go+rX /opt/tor-browser && \
     chmod +x /usr/local/bin/tor-browser /custom-cont-init.d/50-tor-autostart.sh
+
+# Let a second container share the VPN namespace: make Selkies' backend listen
+# on CUSTOM_WS_PORT instead of the hardcoded 8082, so two desktops can coexist.
+RUN f=/etc/s6-overlay/s6-rc.d/svc-selkies/run; \
+    sed -i 's|--addr="localhost"|--addr="localhost" --port="${CUSTOM_WS_PORT:-8082}"|' "$f"; \
+    grep -q 'CUSTOM_WS_PORT' "$f"
+
+# Start Tor Browser at the Safest security level is handled by the launcher
+# (/usr/local/bin/tor-browser), which writes a user.js into the profile —
+# the slider value is 1 = Safest, 2 = Safer, 4 = Standard.

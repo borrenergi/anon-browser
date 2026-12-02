@@ -29,6 +29,8 @@ services:
       # 3001 is Selkies' HTTPS port inside the container. HTTPS is required:
       # the web client uses WebCodecs, which only works in a secure context.
       - "${BROWSER_PORT:-7900}:3001"
+      # 3002 = the Tor desktop's HTTPS port (see the tor service below).
+      - "${TOR_PORT:-7901}:3002"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "https://am.i.mullvad.net/connected"]
@@ -62,4 +64,37 @@ services:
       # true = Tor Browser starts as the desktop's main app instead of Firefox.
       AUTOSTART_TOR: ${AUTOSTART_TOR:-false}
     shm_size: "1gb"
+    # /config is the desktop user's home. Keep it in RAM so a recreated
+    # container can never inherit an old session (the base image declares
+    # VOLUME /config, and Docker preserves anonymous volumes on recreate).
+    tmpfs:
+      - /config:size=1536m
+    restart: unless-stopped
+
+  # Second desktop on the same VPN: Tor Browser only, sharing the tunnel.
+  # Different internal ports (CUSTOM_*) so nothing collides with `browser`.
+  tor:
+    image: anon-browser:latest
+    container_name: anon-tor
+    network_mode: "service:vpn"
+    depends_on:
+      vpn:
+        condition: service_healthy
+      browser:
+        condition: service_started
+    environment:
+      PUID: ${PUID:-911}
+      PGID: ${PGID:-911}
+      TZ: ${TZ:-Europe/Stockholm}
+      TITLE: Anon Tor Browser
+      SELKIES_DESKTOP: "true"
+      PASSWORD: ${BROWSER_PASSWORD:-}
+      SELKIES_ENABLE_BASIC_AUTH: "false"
+      AUTOSTART_TOR: "true"
+      CUSTOM_PORT: "3010"
+      CUSTOM_HTTPS_PORT: "3002"
+      CUSTOM_WS_PORT: "8092"
+    shm_size: "1gb"
+    tmpfs:
+      - /config:size=1536m
     restart: unless-stopped

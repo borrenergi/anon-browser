@@ -3,4 +3,18 @@
 # route out is gluetun, so even the Tor entry guard sees Mullvad, not you.
 set -euo pipefail
 export HOME="${HOME:-/config}"
+
+# Start at the Safest security level. Tor Browser's own mapping is
+#   1 = Safest, 2 = Safer, 4 = Standard  (toolkit/components/securitylevel).
+# A user.js entry wins over the profile's prefs.js, which is what we need:
+# the profile is created with 4 on first run.
+PROFILE="/opt/tor-browser/Browser/TorBrowser/Data/Browser/profile.default"
+mkdir -p "$PROFILE"
+if ! grep -q 'browser\.security_level\.security_slider' "$PROFILE/user.js" 2>/dev/null; then
+    printf 'user_pref("browser.security_level.security_slider", 1);\n' >> "$PROFILE/user.js"
+fi
+if id abc >/dev/null 2>&1; then
+    chown -R abc:abc "$PROFILE" 2>/dev/null || true
+fi
+
 exec /opt/tor-browser/Browser/start-tor-browser --detach "$@"

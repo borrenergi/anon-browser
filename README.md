@@ -48,14 +48,27 @@ Open **https://localhost:7900** (or `https://<host>:7900`) and accept the
 self-signed certificate. HTTPS is mandatory — the Selkies web client uses
 WebCodecs, which only works in a secure context.
 
+Two desktops are exposed:
+
+| URL | Desktop |
+| --- | --- |
+| `https://<host>:7900` | Firefox — a normal browser on the VPN |
+| `https://<host>:7901` | Tor Browser — starts at the **Safest** security level |
+
+Both share the same Mullvad tunnel. To keep Firefox and Tor apart, use 7900
+for ordinary anonymous browsing and 7901 for `.onion` sites.
+
 ## Using it
 
-* The desktop starts with **Firefox**. **Tor Browser** is in the start menu
-  and under *All applications*.
-* Set `AUTOSTART_TOR=true` in `.env` to start Tor Browser as the main app
-  instead of Firefox (this is what `~/dockers/anon-browser` on ubuntu12 runs).
-  Tor Browser then asks you to press **Connect** once per session — tick
-  *Always connect automatically* if you want it to skip the prompt.
+* **Tor Browser** lives in its own desktop on port 7901 and starts at the
+  **Safest** security level (JavaScript disabled). Press **Connect** once per
+  session; tick *Always connect automatically* to skip the prompt.
+  The level is forced by a `user.js` in the profile, written by
+  `/usr/local/bin/tor-browser` — remove that line if you want stock behaviour.
+  Tor Browser's own mapping is `1 = Safest, 2 = Safer, 4 = Standard`.
+* On the Firefox desktop (7900), Tor Browser is also available from the
+  desktop menu — but it shares the Tor ports (9150/9151) with the 7901
+  desktop, so run it in one place at a time.
 * Tor runs **inside** the VPN tunnel (*Tor over VPN*): your ISP only sees
   Mullvad, and the Tor entry guard only sees Mullvad's exit — not you.
   This also bypasses ISP-level Tor blocking.
