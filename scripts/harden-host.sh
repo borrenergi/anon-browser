@@ -119,6 +119,7 @@ case "$MODE" in
                 :
             else
                 run iptables -I INPUT 1 -i "$BR" -d "$ip/32" -m conntrack --ctdir REPLY -j ACCEPT
+                [ "$DRY" -eq 0 ] && say "  lade till: ACCEPT svar (--ctdir REPLY) -d $ip"
             fi
             if iptables -C INPUT -i "$BR" -d "$ip/32" -j DROP 2>/dev/null; then
                 say "  finns redan: DROP -i $BR -d $ip"
@@ -152,8 +153,11 @@ RestartSec=20
 WantedBy=multi-user.target
 UNIT
                 systemctl daemon-reload
-                systemctl enable --now "${UNIT_NAME}.service"
-                say "systemd-unit installerad: ${UNIT_NAME}.service"
+                systemctl enable "${UNIT_NAME}.service"
+                # 'enable --now' rör inte en redan aktiv oneshot: uniten skulle
+                # behålla förra versionens regler till nästa reboot.
+                systemctl restart "${UNIT_NAME}.service"
+                say "systemd-unit installerad och omkörd: ${UNIT_NAME}.service"
                 systemctl --no-pager --lines=0 status "${UNIT_NAME}.service" || true
             else
                 say "  [dry-run] skulle installera /etc/systemd/system/${UNIT_NAME}.service"
