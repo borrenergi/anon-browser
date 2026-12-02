@@ -110,6 +110,28 @@ docker compose up -d         # fresh, empty session
 There is deliberately no volume. If you want a persistent profile, mount a
 volume at `/config` — that trades anonymity-by-default for convenience.
 
+## Threat model: the machine you watch from
+
+The container leaves no traces on the host — but the desktop is *streamed* to
+whatever browser you watch it in, so the pixels also exist on the client. That
+is outside this project's control, and worth knowing if the client is Windows:
+
+* **Windows Recall** (Windows 11 Copilot+ PCs) snapshots the screen every few
+  seconds and stores it locally with OCR. If Recall is enabled, the anonymous
+  session is being screenshotted on your own machine.
+* **RDP bitmap cache** (`%LOCALAPPDATA%\\Microsoft\\Terminal Server Client\\Cache`)
+  keeps fragments of the remote screen between sessions.
+* **Cloud clipboard sync** can send anything you copy — a screenshot included —
+  to your Microsoft account.
+* **Pagefile / hiberfil** may hold screen memory; full-disk encryption
+  (BitLocker) is what protects that at rest.
+* A corporate EDR/MDM agent on the client can see whatever is on screen.
+
+Turning Recall and clipboard sync off, clearing the RDP cache, and enabling
+BitLocker closes most of it. If a session must not touch a Windows client at
+all, watch it from a machine you control end to end (e.g. a Linux desktop) or
+from the host's own console instead of RDP.
+
 ## What this does and does not protect against
 
 **Protects against**
