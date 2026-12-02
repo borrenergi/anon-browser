@@ -40,7 +40,7 @@ COPY root/ /
 # can actually start it.
 RUN chown -R abc:abc /opt/tor-browser && \
     chmod -R u+rwX,go+rX /opt/tor-browser && \
-    chmod +x /usr/local/bin/tor-browser /custom-cont-init.d/50-tor-autostart.sh
+    chmod +x /usr/local/bin/tor-browser /custom-cont-init.d/*.sh
 
 # Let a second container share the VPN namespace: make Selkies' backend listen
 # on CUSTOM_WS_PORT instead of the hardcoded 8082, so two desktops can coexist.

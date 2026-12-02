@@ -26,11 +26,13 @@ services:
       SERVER_CITIES: ${SERVER_CITIES:-Malmö}
       TZ: ${TZ:-Europe/Stockholm}
     ports:
+      # Bind address is configurable so the UI can be limited to the LAN
+      # interface instead of every interface on the host (BIND_ADDR in .env).
       # 3001 is Selkies' HTTPS port inside the container. HTTPS is required:
       # the web client uses WebCodecs, which only works in a secure context.
-      - "${BROWSER_PORT:-7900}:3001"
+      - "${BIND_ADDR:-0.0.0.0}:${BROWSER_PORT:-7900}:3001"
       # 3002 = the Tor desktop's HTTPS port (see the tor service below).
-      - "${TOR_PORT:-7901}:3002"
+      - "${BIND_ADDR:-0.0.0.0}:${TOR_PORT:-7901}:3002"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "https://am.i.mullvad.net/connected"]
@@ -94,7 +96,15 @@ services:
       CUSTOM_PORT: "3010"
       CUSTOM_HTTPS_PORT: "3002"
       CUSTOM_WS_PORT: "8092"
+      # Turn off the web UI's remote command execution and file transfer.
+      # Nothing should be able to push files into (or pull them out of) an
+      # anonymous session through the browser tab.
+      SELKIES_COMMAND_ENABLED: "false"
+      SELKIES_FILE_TRANSFERS: ""
     shm_size: "1gb"
     tmpfs:
       - /config:size=1536m
+      # Tor Browser's profile/cache live outside $HOME; keep them in RAM too
+      # (see custom-cont-init.d/40-tor-data-tmpfs.sh for the chown).
+      - /opt/tor-browser/Browser/TorBrowser/Data:size=512m
     restart: unless-stopped
